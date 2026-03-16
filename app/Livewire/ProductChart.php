@@ -9,12 +9,11 @@ use Illuminate\Support\Facades\DB;
 class ProductChart extends Component
 {
     public int $productId = 1;
-    public string $period = 'week';
 
     public ?string $dateTo = null;
     public ?string $dateFrom = null;
 
-    protected array $chartData = [];  // Niet public!
+    public array $chartData = [];
 
     public function mount(int $productId = 1): void
     {
@@ -23,12 +22,18 @@ class ProductChart extends Component
         $this->loadChartData();
     }
 
-    protected function setDefaultDateRange(): void
+    public function setDefaultDateRange($from = null, $to = null): void
     {
-        $today = Carbon::now();
+        if ($from === null){
+            $from = Carbon::now()->subDays(7)->format('Y-m-d');
+        }
 
-        $this->dateTo = $today->format('Y-m-d');
-        $this->dateFrom = $today->subDays(7)->format('Y-m-d');
+        if ($to === null){
+            $to = Carbon::now()->format('Y-m-d');
+        }
+
+        $this->dateTo = $to;
+        $this->dateFrom = $from;
     }
 
     public function updatedDateFrom(): void
@@ -46,17 +51,12 @@ class ProductChart extends Component
         $this->loadChartData();
     }
 
-    public function updatedPeriod(): void
-    {
-        $this->loadChartData();
-    }
-
     public function refreshData(): void
     {
         $this->loadChartData();
     }
 
-    protected function loadChartData(): void
+    public function loadChartData(): void
     {
         $format = '%Y-%m-%d';
         $query = DB::table('scraped_products')
@@ -67,7 +67,6 @@ class ProductChart extends Component
             )
             ->where('product_id', $this->productId);
 
-        // Datum range filter
         if ($this->dateFrom) {
             $query->whereDate('created_at', '>=', $this->dateFrom);
         }
@@ -75,7 +74,7 @@ class ProductChart extends Component
             $query->whereDate('created_at', '<=', $this->dateTo);
         }
 
-        $rawData = $query->groupBy('period_label')
+        $query->groupBy('period_label')
             ->orderBy('period_label')
             ->get()
             ->keyBy('period_label')
@@ -90,26 +89,25 @@ class ProductChart extends Component
         $rows = $query->get();
 
         $this->chartData = [
-            'categories' => $rows->pluck('period_label')->toArray(),
             'series' => [
                 [
                     'name' => 'Basic Sales',
-                    'data' => $rows->pluck('basic_total')->map(fn($v) => intval($v))->toArray()
+                    'data' => $rows->pluck('basic_total')->map(fn($v) => intval($v) / 100)->toArray()
                 ],
                 [
                     'name' => 'Bonus Sales',
-                    'data' => $rows->pluck('bonus_total')->map(fn($v) => intval($v))->toArray()
+                    'data' => $rows->pluck('bonus_total')->map(fn($v) => intval($v) / 100)->toArray()
                 ]
-            ]
+            ],
+            'productId' => $this->productId,
+            'categories' => $rows->pluck('period_label')->toArray()
         ];
-
-
     }
 
     public function render()
     {
         return view('livewire.product-chart', [
-            'chartData' => $this->chartData  // Alleen via render!
+            'chartData' => $this->chartData
         ]);
     }
 }
